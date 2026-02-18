@@ -1,0 +1,9 @@
+backend/__pycache__/
+backend/.venv/
+backend/movie_booking.db
+backend/*.db
+backend/.env
+backend/certs/mongodb-ca.pem
+frontend/node_modules/
+frontend/dist/
+*.pyc
