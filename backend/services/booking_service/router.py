@@ -218,3 +218,131 @@ async def movie_booking_realtime(show_id: str, websocket: WebSocket):
             await websocket.receive_text()
     except WebSocketDisconnect:
         await realtime_hub.disconnect(show_id, websocket)
+
+
+# Location-based endpoints for state-wise movie display
+@router.get("/locations/states")
+async def get_all_states(db=Depends(get_db)):
+    """Get all unique states with movie shows"""
+    states = await db.movie_shows.distinct("state")
+    return {"states": sorted(states)}
+
+
+@router.get("/locations/cities")
+async def get_all_cities(db=Depends(get_db)):
+    """Get all unique cities with movie shows"""
+    cities = await db.movie_shows.distinct("city")
+    return {"cities": sorted(cities)}
+
+
+@router.get("/locations/{state}/cities")
+async def get_cities_by_state(state: str, db=Depends(get_db)):
+    """Get all cities in a specific state"""
+    cities = await db.movie_shows.distinct("city", {"state": state})
+    return {"state": state, "cities": sorted(cities)}
+
+
+@router.get("/movies/by-city/{city}")
+async def get_movies_by_city(city: str, db=Depends(get_db)):
+    """Get all shows available in a specific city, organized by movie"""
+    shows_cursor = db.movie_shows.find({"city": city}).sort("show_time", 1)
+    shows = []
+    async for show in shows_cursor:
+        show_data = serialize_document(show)
+        show_id = show["_id"]
+        show_data["available_seats"] = await db.movie_seats.count_documents(
+            {"show_id": show_id, "status": "available"}
+        )
+        shows.append(show_data)
+    
+    # Organize by movie title
+    movies_map = {}
+    for show in shows:
+        movie_title = show.get("movie_title", "Unknown")
+        if movie_title not in movies_map:
+            movies_map[movie_title] = {
+                "movie_title": movie_title,
+                "movie_poster": show.get("movie_poster", ""),
+                "genre": show.get("genre", ""),
+                "language": show.get("language", ""),
+                "duration": show.get("duration", 0),
+                "shows": []
+            }
+        movies_map[movie_title]["shows"].append(show)
+    
+    return {
+        "city": city,
+        "movies": list(movies_map.values()),
+        "total_shows": len(shows)
+    }
+
+
+@router.get("/movies/by-state/{state}")
+async def get_movies_by_state(state: str, db=Depends(get_db)):
+    """Get all shows available in a specific state, organized by city and movie"""
+    shows_cursor = db.movie_shows.find({"state": state}).sort(["city", "show_time"])
+    shows = []
+    async for show in shows_cursor:
+        show_data = serialize_document(show)
+        show_id = show["_id"]
+        show_data["available_seats"] = await db.movie_seats.count_documents(
+            {"show_id": show_id, "status": "available"}
+        )
+        shows.append(show_data)
+    
+    # Organize by city and movie
+    cities_map = {}
+    for show in shows:
+        city = show.get("city", "Unknown")
+        movie_title = show.get("movie_title", "Unknown")
+        
+        if city not in cities_map:
+            cities_map[city] = {}
+        if movie_title not in cities_map[city]:
+            cities_map[city][movie_title] = {
+                "movie_title": movie_title,
+                "movie_poster": show.get("movie_poster", ""),
+                "genre": show.get("genre", ""),
+                "language": show.get("language", ""),
+                "duration": show.get("duration", 0),
+                "shows": []
+            }
+        cities_map[city][movie_title]["shows"].append(show)
+    
+    return {
+        "state": state,
+        "cities": cities_map,
+        "total_shows": len(shows)
+    }
+
+
+@router.get("/movie/search")
+async def search_movies(
+    city: str = None, 
+    state: str = None, 
+    movie_title: str = None,
+    language: str = None,
+    db=Depends(get_db)
+):
+    """Search movies with multiple filters"""
+    query = {}
+    if city:
+        query["city"] = city
+    if state:
+        query["state"] = state
+    if movie_title:
+        query["movie_title"] = {"$regex": movie_title, "$options": "i"}
+    if language:
+        query["language"] = language
+    
+    shows_cursor = db.movie_shows.find(query).sort("show_time", 1)
+    shows = []
+    async for show in shows_cursor:
+        show_data = serialize_document(show)
+        show_id = show["_id"]
+        show_data["available_seats"] = await db.movie_seats.count_documents(
+            {"show_id": show_id, "status": "available"}
+        )
+        shows.append(show_data)
+    
+    return {"filters": query, "shows": shows, "total_results": len(shows)}
