@@ -21,6 +21,7 @@ async function request(path, options = {}) {
 }
 
 function authHeaders(token) {
+  if (!token) return {};
   return {
     Authorization: `Bearer ${token}`
   };

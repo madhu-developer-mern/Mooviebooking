@@ -6,6 +6,13 @@ from common.database import get_db
 
 router = APIRouter(prefix="/home", tags=["home-service"])
 
+BANNER_IMAGES = [
+    "https://assets-in-gm.bmscdn.com/promotions/cms/creatives/1771239321670_themessiexperienceindianewcreativedesktop.jpg",
+    "https://assets-in-gm.bmscdn.com/promotions/cms/creatives/1771328989707_popdesktop.jpg",
+    "https://assets-in-gm.bmscdn.com/promotions/cms/creatives/1769517394043_bengaluru1240x300compressed.jpg",
+    "https://assets-in-gm.bmscdn.com/promotions/cms/creatives/1768989621137_bengaluruscorpionsdesktop.jpg",
+]
+
 
 @router.get("/menu")
 async def get_menu(current_user=Depends(get_current_user)):
@@ -19,6 +26,14 @@ async def get_menu(current_user=Depends(get_current_user)):
             {"key": "payments", "label": "Payments"},
             {"key": "profile", "label": "Profile"},
         ],
+    }
+
+
+@router.get("/banners")
+async def get_home_banners():
+    return {
+        "title": "Home Page Banners",
+        "images": BANNER_IMAGES,
     }
 
 

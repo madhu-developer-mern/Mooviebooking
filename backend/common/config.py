@@ -14,7 +14,7 @@ load_dotenv(BASE_DIR / ".env", override=True)
 class Settings:
     mongo_uri: str = os.getenv(
         "MONGO_URI",
-        "mongodb+srv://madhu:Madhu%233134@cluster0.j7xazhb.mongodb.net/",
+        "mongodb+srv://madhu:Madhu%233134@cluster0.j7xazhb.mongodb.net/booking_super_app",
     )
     mongo_db_name: str = os.getenv("MONGO_DB_NAME", "booking_super_app")
     jwt_secret: str = os.getenv("JWT_SECRET", "replace-me")

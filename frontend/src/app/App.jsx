@@ -1,81 +1,33 @@
-import { useEffect, useMemo, useState } from "react";
-import { api } from "./api";
+﻿import { useEffect, useMemo, useState } from "react";
+import { api } from "../services/api";
+import { fixedBannerSlides } from "../data/banners";
+import { initialBusForm, initialRailwayForm } from "../data/forms";
+import { recommendedPosterMovies } from "../data/recommendedMovies";
+import { eventTiles, premiereTiles, topNavLeft, topNavRight } from "../data/uiData";
+import { formatDateTime, money } from "../utils/formatters";
 
-const today = new Date().toISOString().slice(0, 10);
-
-const topNavLeft = ["Movies", "Stream", "Events", "Plays", "Sports", "Activities"];
-const topNavRight = ["ListYourShow", "Corporates", "Offers", "Gift Cards"];
-
-const bannerSlides = [
-  { title: "Weekend Blockbusters", subtitle: "Book seats before they fill out", tag: "Movies" },
-  { title: "Live Events Carnival", subtitle: "Comedy, concerts and fan zones", tag: "Events" },
-  { title: "Premiere Nights", subtitle: "Fresh digital premieres every Friday", tag: "Premieres" }
-];
-
-const eventTiles = [
-  "Music Shows",
-  "Stand-up Comedy",
-  "Kids Carnival",
-  "Art Workshops",
-  "Food Festivals",
-  "Gaming Arenas"
-];
-
-const premiereTiles = [
-  { name: "Indie Spotlight", language: "English" },
-  { name: "Saturday Thrillers", language: "Hindi" },
-  { name: "Stage to Screen", language: "Telugu" },
-  { name: "Classic Rewinds", language: "Multi Language" }
-];
-
-const initialRailwayForm = {
-  from_city: "Bengaluru",
-  to_city: "Hyderabad",
-  travel_date: today,
-  seat_class: "Sleeper",
-  seats: 1
-};
-
-const initialBusForm = {
-  operator: "Orange Travels",
-  from_city: "Bengaluru",
-  to_city: "Mysuru",
-  travel_date: today,
-  seats: 1
-};
-
-const posterGradients = [
-  "linear-gradient(160deg, #ff7a59, #ff3d6e)",
-  "linear-gradient(160deg, #6a11cb, #2575fc)",
-  "linear-gradient(160deg, #2bc0e4, #eaecc6)",
-  "linear-gradient(160deg, #ff9966, #ff5e62)",
-  "linear-gradient(160deg, #5f2c82, #49a09d)",
-  "linear-gradient(160deg, #f7971e, #ffd200)"
-];
-
-function formatDateTime(value) {
-  if (!value) return "-";
+function toLocalDateKey(value) {
   const date = new Date(value);
-  return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-function money(value) {
-  return `Rs ${Number(value || 0).toFixed(2)}`;
-}
-
-function posterStyle(seed) {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash + seed.charCodeAt(i)) % posterGradients.length;
+function buildDateOptions(days = 5) {
+  const options = [];
+  const now = new Date();
+  for (let i = 0; i < days; i += 1) {
+    const date = new Date(now);
+    date.setDate(now.getDate() + i);
+    options.push({
+      key: toLocalDateKey(date),
+      day: date.toLocaleDateString([], { weekday: "short" }).toUpperCase(),
+      date: String(date.getDate()).padStart(2, "0"),
+      month: date.toLocaleDateString([], { month: "short" }).toUpperCase(),
+    });
   }
-  return { background: posterGradients[hash] };
-}
-
-function posterInitials(title) {
-  const words = title.split(" ").filter(Boolean);
-  if (words.length === 0) return "MV";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return options;
 }
 
 export default function App() {
@@ -87,6 +39,7 @@ export default function App() {
 
   const [authMode, setAuthMode] = useState("login");
   const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [serviceTab, setServiceTab] = useState("movie");
   const [dashboard, setDashboard] = useState(null);
   const [movieShows, setMovieShows] = useState([]);
@@ -102,6 +55,12 @@ export default function App() {
   const [payments, setPayments] = useState([]);
   const [paymentForm, setPaymentForm] = useState({ bookingChoice: "", method: "UPI" });
   const [profileForm, setProfileForm] = useState({ name: "", phone: "" });
+  const [activeBannerIndex, setActiveBannerIndex] = useState(0);
+  const [isBannerPaused, setIsBannerPaused] = useState(false);
+  const [recommendedIndex, setRecommendedIndex] = useState(0);
+  const [showAllRecommended, setShowAllRecommended] = useState(false);
+  const [selectedTicketDate, setSelectedTicketDate] = useState(() => toLocalDateKey(new Date()));
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [realtimeStatus, setRealtimeStatus] = useState("Offline");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -110,6 +69,7 @@ export default function App() {
   const withSession = (payload) => {
     setToken(payload.access_token);
     setUser(payload.user);
+    setAuthModalOpen(false);
     localStorage.setItem("booking_token", payload.access_token);
     localStorage.setItem("booking_user", JSON.stringify(payload.user));
   };
@@ -118,8 +78,20 @@ export default function App() {
     setToken("");
     setUser(null);
     setDashboard(null);
+    setRailwayBookings([]);
+    setBusBookings([]);
+    setMovieBookings([]);
+    setPayments([]);
+    setProfileForm({ name: "", phone: "" });
     localStorage.removeItem("booking_token");
     localStorage.removeItem("booking_user");
+  };
+
+  const openAuthModal = (mode = "login") => {
+    setAuthMode(mode);
+    setAuthModalOpen(true);
+    setError("");
+    setNotice("");
   };
 
   const refreshCoreData = async (sessionToken = token) => {
@@ -157,6 +129,14 @@ export default function App() {
     }
   };
 
+  const loadGuestData = async () => {
+    const showsResponse = await api.listMovieShows();
+    setMovieShows(showsResponse);
+    if (!selectedShowId && showsResponse.length > 0) {
+      setSelectedShowId(showsResponse[0].id);
+    }
+  };
+
   const loadMovieSeats = async (showId = selectedShowId, sessionToken = token) => {
     if (!showId) return;
     const data = await api.getMovieSeats(sessionToken, showId);
@@ -170,20 +150,24 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!token) return;
-    refreshCoreData().catch((err) => {
-      setError(err.message);
-      logout();
-    });
+    if (token) {
+      refreshCoreData(token).catch((err) => {
+        setError(err.message);
+        logout();
+      });
+      return;
+    }
+
+    loadGuestData().catch((err) => setError(err.message));
   }, [token]);
 
   useEffect(() => {
-    if (!token || !selectedShowId) return;
-    loadMovieSeats().catch((err) => setError(err.message));
-  }, [token, selectedShowId]);
+    if (!selectedShowId) return;
+    loadMovieSeats(selectedShowId, token).catch((err) => setError(err.message));
+  }, [selectedShowId, token]);
 
   useEffect(() => {
-    if (!token || !selectedShowId) return undefined;
+    if (!selectedShowId) return undefined;
 
     const ws = new WebSocket(`${api.wsBase}/bookings/ws/movie/${selectedShowId}`);
     let pingTimer;
@@ -198,7 +182,7 @@ export default function App() {
     ws.onmessage = (event) => {
       const payload = JSON.parse(event.data);
       if (payload.event === "seats_updated") {
-        loadMovieSeats(selectedShowId).catch(() => null);
+        loadMovieSeats(selectedShowId, token).catch(() => null);
         api.listMovieShows(token).then(setMovieShows).catch(() => null);
       }
     };
@@ -216,7 +200,7 @@ export default function App() {
       if (pingTimer) clearInterval(pingTimer);
       ws.close();
     };
-  }, [token, selectedShowId]);
+  }, [selectedShowId, token]);
 
   const groupedSeats = useMemo(() => {
     return showSeats.reduce((rows, seat) => {
@@ -228,27 +212,55 @@ export default function App() {
 
   const selectedShow = movieShows.find((show) => show.id === selectedShowId) || null;
   const seatTotal = selectedSeatNumbers.length * Number(selectedShow?.price || 0);
+  const ticketDateOptions = useMemo(() => buildDateOptions(5), []);
+  const dateFilteredShows = useMemo(
+    () => movieShows.filter((show) => toLocalDateKey(show.show_time) === selectedTicketDate),
+    [movieShows, selectedTicketDate]
+  );
+  const showsForTicketPage = dateFilteredShows.length > 0 ? dateFilteredShows : movieShows;
 
-  const recommendedMovies = useMemo(() => {
-    const uniqueByMovie = new Map();
-    movieShows.forEach((show) => {
-      if (!uniqueByMovie.has(show.movie)) uniqueByMovie.set(show.movie, show);
-    });
-    return Array.from(uniqueByMovie.values());
-  }, [movieShows]);
-
-  const showtimesByMovie = useMemo(() => {
+  const theaterShowGroups = useMemo(() => {
     const grouped = new Map();
-    movieShows.forEach((show) => {
-      const current = grouped.get(show.movie) || [];
-      current.push(show);
-      grouped.set(show.movie, current);
+    showsForTicketPage.forEach((show) => {
+      const key = `${show.theater}|${show.city}`;
+      const current = grouped.get(key) || {
+        theater: show.theater,
+        city: show.city,
+        movie: show.movie,
+        language: show.language,
+        shows: [],
+      };
+      current.shows.push(show);
+      grouped.set(key, current);
     });
-    grouped.forEach((shows) => {
-      shows.sort((a, b) => new Date(a.show_time) - new Date(b.show_time));
-    });
-    return grouped;
-  }, [movieShows]);
+
+    return Array.from(grouped.values())
+      .map((entry) => ({
+        ...entry,
+        shows: entry.shows
+          .slice()
+          .sort((a, b) => new Date(a.show_time) - new Date(b.show_time)),
+      }))
+      .sort((a, b) => a.theater.localeCompare(b.theater));
+  }, [showsForTicketPage]);
+
+  const ticketMovieName =
+    selectedShow?.movie || theaterShowGroups[0]?.movie || "Rakkasapuradol";
+
+  useEffect(() => {
+    const handleResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  const recommendedVisibleCount = viewportWidth <= 640 ? 2 : viewportWidth <= 900 ? 3 : viewportWidth <= 1100 ? 4 : 5;
+  const maxRecommendedIndex = Math.max(0, recommendedPosterMovies.length - recommendedVisibleCount);
+
+  useEffect(() => {
+    if (recommendedIndex > maxRecommendedIndex) {
+      setRecommendedIndex(maxRecommendedIndex);
+    }
+  }, [recommendedIndex, maxRecommendedIndex]);
 
   const unpaidOptions = useMemo(() => {
     const railway = railwayBookings
@@ -275,18 +287,61 @@ export default function App() {
     return [...railway, ...bus, ...movie];
   }, [railwayBookings, busBookings, movieBookings]);
 
+  const heroSlides = fixedBannerSlides;
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || isBannerPaused) return undefined;
+
+    const timer = setInterval(() => {
+      setActiveBannerIndex((current) => (current + 1) % heroSlides.length);
+    }, 3500);
+
+    return () => clearInterval(timer);
+  }, [heroSlides.length, isBannerPaused]);
+
+  useEffect(() => {
+    if (activeBannerIndex >= heroSlides.length) {
+      setActiveBannerIndex(0);
+    }
+  }, [activeBannerIndex, heroSlides.length]);
+
+  const goToBanner = (index) => {
+    setActiveBannerIndex(index);
+  };
+
+  const showPrevBanner = () => {
+    setActiveBannerIndex((current) => (current - 1 + heroSlides.length) % heroSlides.length);
+  };
+
+  const showNextBanner = () => {
+    setActiveBannerIndex((current) => (current + 1) % heroSlides.length);
+  };
+
   const focusServiceHub = () => {
     const target = document.getElementById("serviceHub");
     if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const handleMovieFocus = (movieName) => {
-    const shows = (showtimesByMovie.get(movieName) || []).slice().sort((a, b) => new Date(a.show_time) - new Date(b.show_time));
-    if (shows.length > 0) {
-      setSelectedShowId(shows[0].id);
-      setServiceTab("movie");
-      focusServiceHub();
-    }
+  const ensureSignedIn = (mode = "login") => {
+    if (token) return true;
+    openAuthModal(mode);
+    setNotice("Please sign in to continue.");
+    return false;
+  };
+
+  const showNextRecommended = () => {
+    setRecommendedIndex((current) => (current >= maxRecommendedIndex ? 0 : current + 1));
+  };
+
+  const viewAllRecommended = () => {
+    setShowAllRecommended((current) => !current);
+  };
+
+  const handleShowSelect = (showId) => {
+    setSelectedShowId(showId);
+    if (!ensureSignedIn("login")) return;
+    setServiceTab("movie");
+    focusServiceHub();
   };
 
   const handleAuthSubmit = async (event) => {
@@ -319,6 +374,7 @@ export default function App() {
   };
 
   const handleMovieBooking = async () => {
+    if (!ensureSignedIn("login")) return;
     if (!selectedShowId || selectedSeatNumbers.length === 0) {
       setError("Select at least one seat.");
       return;
@@ -350,6 +406,7 @@ export default function App() {
 
   const handleRailwayBooking = async (event) => {
     event.preventDefault();
+    if (!ensureSignedIn("login")) return;
     setLoading(true);
     setError("");
     setNotice("");
@@ -368,6 +425,7 @@ export default function App() {
 
   const handleBusBooking = async (event) => {
     event.preventDefault();
+    if (!ensureSignedIn("login")) return;
     setLoading(true);
     setError("");
     setNotice("");
@@ -386,6 +444,7 @@ export default function App() {
 
   const handlePayment = async (event) => {
     event.preventDefault();
+    if (!ensureSignedIn("login")) return;
     if (!paymentForm.bookingChoice) {
       setError("Select a booking to pay.");
       return;
@@ -412,6 +471,7 @@ export default function App() {
 
   const handleProfileSave = async (event) => {
     event.preventDefault();
+    if (!ensureSignedIn("login")) return;
     setLoading(true);
     setError("");
     setNotice("");
@@ -427,64 +487,7 @@ export default function App() {
     }
   };
 
-  if (!token) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-hero">
-          <h1>MoovieShow</h1>
-          <p>Book movies, buses, trains and payments in one place.</p>
-        </div>
-        <div className="auth-card">
-          <div className="auth-switch">
-            <button
-              className={authMode === "login" ? "active" : ""}
-              type="button"
-              onClick={() => setAuthMode("login")}
-            >
-              Login
-            </button>
-            <button
-              className={authMode === "register" ? "active" : ""}
-              type="button"
-              onClick={() => setAuthMode("register")}
-            >
-              Register
-            </button>
-          </div>
-          <form onSubmit={handleAuthSubmit} className="auth-form">
-            {authMode === "register" && (
-              <input
-                placeholder="Full Name"
-                value={authForm.name}
-                onChange={(event) => setAuthForm({ ...authForm, name: event.target.value })}
-                required
-              />
-            )}
-            <input
-              type="email"
-              placeholder="Email"
-              value={authForm.email}
-              onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })}
-              required
-            />
-            <input
-              type="password"
-              placeholder="Password"
-              value={authForm.password}
-              onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })}
-              required
-              minLength={6}
-            />
-            <button type="submit" disabled={loading}>
-              {loading ? "Please wait..." : authMode === "register" ? "Create Account" : "Sign In"}
-            </button>
-          </form>
-          {error && <p className="flash error">{error}</p>}
-          {notice && <p className="flash notice">{notice}</p>}
-        </div>
-      </div>
-    );
-  }
+  const isLoggedIn = Boolean(token);
 
   return (
     <div className="bms-page">
@@ -502,17 +505,30 @@ export default function App() {
           </div>
           <div className="header-right">
             <button className="city-btn" type="button">Bengaluru</button>
-            <button
-              className="ghost-btn"
-              type="button"
-              onClick={() => {
-                setServiceTab("profile");
-                focusServiceHub();
-              }}
-            >
-              Profile
-            </button>
-            <button className="signout-btn" onClick={logout} type="button">Sign Out</button>
+            {isLoggedIn ? (
+              <>
+                <button
+                  className="ghost-btn"
+                  type="button"
+                  onClick={() => {
+                    setServiceTab("profile");
+                    focusServiceHub();
+                  }}
+                >
+                  Profile
+                </button>
+                <button className="signout-btn" onClick={logout} type="button">Sign Out</button>
+              </>
+            ) : (
+              <>
+                <button className="ghost-btn auth-entry-btn" type="button" onClick={() => openAuthModal("register")}>
+                  Register
+                </button>
+                <button className="signout-btn auth-entry-btn" type="button" onClick={() => openAuthModal("login")}>
+                  Sign In
+                </button>
+              </>
+            )}
           </div>
         </div>
         <div className="nav-row">
@@ -535,46 +551,110 @@ export default function App() {
         {error && <p className="flash error">{error}</p>}
         {notice && <p className="flash notice">{notice}</p>}
 
-        <section className="banner-row">
-          {bannerSlides.map((item) => (
-            <article key={item.title} className="banner-card">
-              <span>{item.tag}</span>
-              <h2>{item.title}</h2>
-              <p>{item.subtitle}</p>
-            </article>
-          ))}
+        <section
+          className="banner-carousel-wrap"
+          onMouseEnter={() => setIsBannerPaused(true)}
+          onMouseLeave={() => setIsBannerPaused(false)}
+        >
+          <div className="banner-carousel">
+            <div
+              className="banner-track"
+              style={{ transform: `translateX(-${activeBannerIndex * 100}%)` }}
+            >
+              {heroSlides.map((item, index) => (
+                <article key={item.id} className="banner-slide">
+                  {item.image ? (
+                    <img src={item.image} alt={`${item.title} ${index + 1}`} loading={index === 0 ? "eager" : "lazy"} />
+                  ) : (
+                    <div className="banner-slide-fallback" />
+                  )}
+                  <div className="banner-content">
+                    <span>{item.tag}</span>
+                    <h2>{item.title}</h2>
+                    <p>{item.subtitle}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+            {heroSlides.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="banner-arrow prev"
+                  onClick={showPrevBanner}
+                  aria-label="Previous slide"
+                >
+                  &lt;
+                </button>
+                <button
+                  type="button"
+                  className="banner-arrow next"
+                  onClick={showNextBanner}
+                  aria-label="Next slide"
+                >
+                  &gt;
+                </button>
+              </>
+            )}
+          </div>
+          {heroSlides.length > 1 && (
+            <div className="banner-dots">
+              {heroSlides.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={index === activeBannerIndex ? "active" : ""}
+                  aria-label={`Go to slide ${index + 1}`}
+                  onClick={() => goToBanner(index)}
+                />
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="section-block">
           <div className="section-head">
             <h2>Recommended Movies</h2>
-            <small>{movieShows.length} active shows</small>
+            <div className="section-head-actions">
+              <small>{recommendedPosterMovies.length} titles</small>
+              <button type="button" className="view-all-btn" onClick={viewAllRecommended}>
+                {showAllRecommended ? "View Less" : "View All"}
+              </button>
+            </div>
           </div>
-          <div className="movie-grid">
-            {recommendedMovies.map((movie) => {
-              const shows = showtimesByMovie.get(movie.movie) || [];
-              return (
-                <article key={movie.movie} className="movie-card">
-                  <div className="poster" style={posterStyle(movie.movie)}>
-                    <span>{posterInitials(movie.movie)}</span>
-                  </div>
-                  <div className="movie-meta">
-                    <p className="rating">8.{(movie.movie.length % 5) + 1}/10</p>
-                    <h3>{movie.movie}</h3>
-                    <p>{movie.language} - {shows.length} shows</p>
-                    <div className="showtime-row">
-                      {shows.slice(0, 3).map((show) => (
-                        <span key={show.id}>{new Date(show.show_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                      ))}
-                    </div>
-                    <button type="button" onClick={() => handleMovieFocus(movie.movie)}>
-                      Book Tickets
-                    </button>
-                  </div>
+          {showAllRecommended ? (
+            <div className="recommended-all-grid">
+              {recommendedPosterMovies.map((movie) => (
+                <article key={movie.id} className="recommended-poster-card">
+                  <img src={movie.image} alt={movie.title} loading="lazy" />
+                  <h3>{movie.title}</h3>
                 </article>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="recommended-carousel" style={{ "--visible": recommendedVisibleCount }}>
+              <div className="recommended-viewport">
+                <div
+                  className="recommended-track"
+                  style={{ transform: `translateX(-${(recommendedIndex * 100) / recommendedVisibleCount}%)` }}
+                >
+                  {recommendedPosterMovies.map((movie) => (
+                    <article key={movie.id} className="recommended-poster-item">
+                      <div className="recommended-poster-card">
+                        <img src={movie.image} alt={movie.title} loading="lazy" />
+                        <h3>{movie.title}</h3>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+              {recommendedPosterMovies.length > recommendedVisibleCount && (
+                <button type="button" className="recommended-next-btn" aria-label="Next recommended movie" onClick={showNextRecommended}>
+                  &gt;
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="section-block">
@@ -608,34 +688,77 @@ export default function App() {
           </div>
         </section>
 
-        <section className="section-block">
-          <div className="section-head">
-            <h2>Now Showing In Bengaluru</h2>
-            <small>Seat sync: {realtimeStatus}</small>
+        <section className="ticket-picker section-block">
+          <div className="ticket-head">
+            <div>
+              <h2>{ticketMovieName}</h2>
+              <p>Bengaluru • {showsForTicketPage.length} shows • Seat sync: {realtimeStatus}</p>
+            </div>
+            <button
+              type="button"
+              className="ticket-head-cta"
+              onClick={() => {
+                if (!ensureSignedIn("login")) return;
+                setServiceTab("movie");
+                focusServiceHub();
+              }}
+            >
+              Open Seat Layout
+            </button>
           </div>
-          <div className="show-grid">
-            {movieShows.map((show) => (
-              <article className="show-card" key={show.id}>
-                <h3>{show.movie}</h3>
-                <p>{show.theater}</p>
-                <p>{formatDateTime(show.show_time)}</p>
-                <p>{money(show.price)} - Seats left: {show.available_seats}</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedShowId(show.id);
-                    setServiceTab("movie");
-                    focusServiceHub();
-                  }}
-                >
-                  Select Seats
-                </button>
-              </article>
+
+          <div className="ticket-date-strip">
+            {ticketDateOptions.map((day) => (
+              <button
+                key={day.key}
+                type="button"
+                className={`ticket-date-chip ${selectedTicketDate === day.key ? "active" : ""}`}
+                onClick={() => setSelectedTicketDate(day.key)}
+              >
+                <span>{day.day}</span>
+                <strong>{day.date}</strong>
+                <small>{day.month}</small>
+              </button>
             ))}
+          </div>
+
+          <div className="ticket-filter-row">
+            {["Kannada", "2D", "M-Ticket", "Food & Beverage"].map((chip) => (
+              <span key={chip} className="ticket-filter-chip">{chip}</span>
+            ))}
+          </div>
+
+          <div className="ticket-theater-list">
+            {theaterShowGroups.length === 0 ? (
+              <p className="ticket-empty">No shows available for the selected date.</p>
+            ) : (
+              theaterShowGroups.map((entry) => (
+                <article className="theater-card" key={`${entry.theater}-${entry.city}`}>
+                  <div className="theater-card-head">
+                    <h3>{entry.theater}</h3>
+                    <p>{entry.city} • {entry.language || "2D"}</p>
+                  </div>
+                  <div className="showtime-pill-row">
+                    {entry.shows.map((show) => (
+                      <button
+                        key={show.id}
+                        type="button"
+                        className={`showtime-pill ${selectedShowId === show.id ? "active" : ""}`}
+                        onClick={() => handleShowSelect(show.id)}
+                      >
+                        <span>{new Date(show.show_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                        <small>{money(show.price)} • {show.available_seats} left</small>
+                      </button>
+                    ))}
+                  </div>
+                </article>
+              ))
+            )}
           </div>
         </section>
 
-        <section id="serviceHub" className="service-hub">
+        {isLoggedIn ? (
+          <section id="serviceHub" className="service-hub">
           <div className="service-head">
             <h2>Service Hub</h2>
             <small>Movie, railway, bus, payments, profile</small>
@@ -801,8 +924,95 @@ export default function App() {
               </div>
             )}
           </div>
-        </section>
+          </section>
+        ) : (
+          <section id="serviceHub" className="service-hub guest-service-hub">
+            <div className="service-head">
+              <h2>Ready To Book?</h2>
+              <small>Create your account to unlock tickets and payments</small>
+            </div>
+            <p className="guest-message">
+              Browse shows and banners on the home page. Sign in when you are ready to reserve seats, pay, and manage bookings.
+            </p>
+            <div className="guest-actions">
+              <button type="button" className="ghost-btn auth-entry-btn" onClick={() => openAuthModal("register")}>
+                Create Account
+              </button>
+              <button type="button" className="signout-btn auth-entry-btn" onClick={() => openAuthModal("login")}>
+                Sign In
+              </button>
+            </div>
+          </section>
+        )}
       </main>
+
+      {authModalOpen && (
+        <div className="auth-modal-backdrop" onClick={() => setAuthModalOpen(false)}>
+          <div className="auth-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+            <button
+              type="button"
+              className="auth-modal-close"
+              aria-label="Close auth popup"
+              onClick={() => setAuthModalOpen(false)}
+            >
+              x
+            </button>
+            <div className="auth-modal-hero">
+              <h2>MoovieShow Access</h2>
+              <p>Secure booking for movies, buses, trains and payments.</p>
+            </div>
+            <div className="auth-modal-body">
+              <div className="auth-modal-tabs">
+                <button
+                  className={authMode === "login" ? "active" : ""}
+                  type="button"
+                  onClick={() => setAuthMode("login")}
+                >
+                  Sign In
+                </button>
+                <button
+                  className={authMode === "register" ? "active" : ""}
+                  type="button"
+                  onClick={() => setAuthMode("register")}
+                >
+                  Register
+                </button>
+              </div>
+
+              <form onSubmit={handleAuthSubmit} className="auth-modal-form">
+                {authMode === "register" && (
+                  <input
+                    placeholder="Full Name"
+                    value={authForm.name}
+                    onChange={(event) => setAuthForm({ ...authForm, name: event.target.value })}
+                    required
+                  />
+                )}
+                <input
+                  type="email"
+                  placeholder="Email"
+                  value={authForm.email}
+                  onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })}
+                  required
+                />
+                <input
+                  type="password"
+                  placeholder="Password"
+                  value={authForm.password}
+                  onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })}
+                  required
+                  minLength={6}
+                />
+                <button type="submit" disabled={loading}>
+                  {loading ? "Please wait..." : authMode === "register" ? "Create Account" : "Continue"}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+
